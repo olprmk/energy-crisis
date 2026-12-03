@@ -406,6 +406,7 @@ func _add_box(ap: Dictionary, center: Vector3, size: Vector3) -> void:
 func _build_walls(ap: Dictionary) -> void:
 	# every room edge becomes a wall line (perimeter included, so the player can't walk off the floor)
 	var lay: Dictionary = ap["layout"]
+	ap["walls"] = []   # the same wall pieces as segments on the floor (x, z): no switching off through them
 	var lines := {}
 	for r in lay["rooms"]:
 		var x0: float = r["rect"][0]
@@ -452,8 +453,10 @@ func _build_walls(ap: Dictionary) -> void:
 				var at := float(ln["at"])
 				if ln["axis"] == "y":
 					_add_box(ap, Vector3(mid, 0.75, -at), Vector3(length, 1.5, 0.2))
+					ap["walls"].append([Vector2(p.x, -at), Vector2(p.y, -at)])
 				else:
 					_add_box(ap, Vector3(at, 0.75, -mid), Vector3(0.2, 1.5, length))
+					ap["walls"].append([Vector2(at, -p.x), Vector2(at, -p.y)])
 	# floor
 	var size: Array = lay.get("size", [11, 8])
 	_add_box(ap, Vector3(float(size[0]) / 2.0, -0.1, -float(size[1]) / 2.0), Vector3(float(size[0]) + 1.0, 0.2, float(size[1]) + 1.0))
@@ -1049,14 +1052,34 @@ func _nearest_appliance() -> Appliance:
 	for a in apps:
 		if not a.is_on:
 			continue
-		var d1 := p.distance_to(Vector3(a.interact.x, 0, a.interact.z))
-		var d2 := p.distance_to(a.pos)
-		if d1 < 0.9 or d2 < 1.25:
-			var d := minf(d1, d2)
-			if d < best_d:
-				best_d = d
-				best = a
+		var d := _reach(p, a)
+		if d >= 0.0 and d < best_d:
+			best_d = d
+			best = a
 	return best
+
+
+func _reach(p: Vector3, a: Appliance) -> float:
+	## Can `a` be switched off from `p` (on the floor)? Close to its spot (interaction point, 0.9 m) or to the
+	## appliance itself (1.25 m), and on the spot's side of the walls: an appliance against a wall is that close
+	## to the next room too, but only its own room counts. The distance if so, otherwise -1.
+	var spot := Vector3(a.interact.x, 0, a.interact.z)
+	var d1 := p.distance_to(spot)
+	var d2 := p.distance_to(a.pos)
+	if (d1 < 0.9 or d2 < 1.25) and not _wall_between(p, spot):
+		return minf(d1, d2)
+	return -1.0
+
+
+func _wall_between(from: Vector3, to: Vector3) -> bool:
+	## A wall between two points on the floor (a room edge, not a doorway): an appliance behind a wall in the next
+	## room is near the player, but it can only be switched off from its own side.
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(to.x, to.z)
+	for w in apartments[model].get("walls", []):
+		if Geometry2D.segment_intersects_segment(a, b, w[0], w[1]) != null:
+			return true
+	return false
 
 
 func _try_interact() -> void:
@@ -1633,14 +1656,35 @@ func _nav_cell(g: AStarGrid2D, p: Vector3, near: float) -> Vector2i:
 	return best if best_d * NAV_CELL <= near else Vector2i(-1, -1)
 
 
+func _nav_goal(g: AStarGrid2D, a: Appliance) -> Vector2i:
+	## Free grid cell from which `a` can be switched off (_reach), the closest one to its spot, or (-1, -1).
+	## (The spot itself is often inside the furniture margin; the nearest free cell could then be behind a wall.)
+	var spot := Vector3(a.interact.x, 0, a.interact.z)
+	var c := Vector2i(floori(spot.x / NAV_CELL), floori(-spot.z / NAV_CELL))
+	var r := ceili(1.6 / NAV_CELL)
+	var best := Vector2i(-1, -1)
+	var best_d := INF
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var q := c + Vector2i(dx, dy)
+			if not g.is_in_boundsv(q) or g.is_point_solid(q):
+				continue
+			var p := Vector3((q.x + 0.5) * NAV_CELL, 0.0, -(q.y + 0.5) * NAV_CELL)
+			if _reach(p, a) < 0.0:
+				continue
+			var d := p.distance_to(spot)
+			if d < best_d:
+				best_d = d
+				best = q
+	return best
+
+
 func _route(from: Vector3, a: Appliance) -> PackedVector2Array:
 	## Shortest walk (grid points, Blender x / y) from `from` to a spot where `a` can be switched off
 	## (_nearest_appliance: near its interaction point or near the appliance). Empty if there is none.
 	var g := _nav_grid()
 	var c0 := _nav_cell(g, from, 1.0)
-	var c1 := _nav_cell(g, a.interact, 0.85)
-	if c1.x < 0:
-		c1 = _nav_cell(g, a.pos, 1.2)
+	var c1 := _nav_goal(g, a)
 	if c0.x < 0 or c1.x < 0:
 		return PackedVector2Array()
 	return g.get_point_path(c0, c1)
@@ -1659,9 +1703,7 @@ func _route_table() -> Dictionary:
 	var g := _nav_grid()
 	var cells: Array[Vector2i] = []
 	for a in apps:
-		var c := _nav_cell(g, a.interact, 0.85)
-		if c.x < 0:
-			c = _nav_cell(g, a.pos, 1.2)
+		var c := _nav_goal(g, a)
 		cells.append(c)
 	var tab := {}
 	for a in apps:
@@ -1795,9 +1837,7 @@ func _bot_report_routes() -> void:
 	var cells: Array[Vector2i] = []
 	var bad: Array[String] = []
 	for a in apps:
-		var c := _nav_cell(g, a.interact, 0.85)
-		if c.x < 0:
-			c = _nav_cell(g, a.pos, 1.2)
+		var c := _nav_goal(g, a)
 		if c.x < 0:
 			bad.append(a.id)
 		cells.append(c)
