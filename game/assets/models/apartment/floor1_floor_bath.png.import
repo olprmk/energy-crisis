@@ -3,11 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3dvv8elcc8qc"
-path.s3tc="res://.godot/imported/floor1_floor_bath.png-c6c60e4c1d115a62d8c8d936d6593ed7.s3tc.ctex"
-path.etc2="res://.godot/imported/floor1_floor_bath.png-c6c60e4c1d115a62d8c8d936d6593ed7.etc2.ctex"
+path="res://.godot/imported/floor1_floor_bath.png-c6c60e4c1d115a62d8c8d936d6593ed7.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "3dcf114eb1517a2ec7dd5097a16eaacc"
@@ -16,11 +14,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/apartment/floor1_floor_bath.png"
-dest_files=["res://.godot/imported/floor1_floor_bath.png-c6c60e4c1d115a62d8c8d936d6593ed7.s3tc.ctex", "res://.godot/imported/floor1_floor_bath.png-c6c60e4c1d115a62d8c8d936d6593ed7.etc2.ctex"]
+dest_files=["res://.godot/imported/floor1_floor_bath.png-c6c60e4c1d115a62d8c8d936d6593ed7.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
